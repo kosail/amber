@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="./.github/logo.webp" width="256" alt="amber logo">
+</p>
+
 # amber
 
 A dead simple CLI that periodically displays information about running processes, read directly from /proc.
