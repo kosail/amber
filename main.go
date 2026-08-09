@@ -56,19 +56,33 @@ func main() {
 
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 8, ' ', 0)
 
-	fmt.Fprintln(w, "INDEX\tPID\tNAME\tCPU\tMEM\tTHREADS")
-	fmt.Fprintln(w, "---\t---\t---\t---\t---\t---")
+	_, _ = fmt.Fprintln(w, "INDEX\tPID\tNAME\tCPU\tMEM\tTHREADS")
+	_, _ = fmt.Fprintln(w, "---\t---\t---\t---\t---\t---")
 
 	for index, dir := range procDirs {
-		procStat, err := os.ReadFile(filepath.Join("/proc", dir.Name(), "/status"))
-		validateErr(err)
+		fullPath := filepath.Join("/proc", dir.Name(), "/status")
+		procStat, err := os.ReadFile(fullPath)
+		if err != nil {
+			continue
+		}
 
+		// Parse the raw stats content into a map for easy handle later on
 		lines := strings.Split(string(procStat), "\n")
 		stats, err := mapStats(lines)
 		validateErr(err)
 
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", index, stats["Pid"], stats["Name"], "x", "x", stats["Threads"])
+		// Get the total memory in usage (physical)
+		mem := stats["VmRSS"]
+		physicalMemory := GetMemory(mem)
+
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
+			index,
+			stats["Pid"],
+			stats["Name"],
+			"x",
+			physicalMemory,
+			stats["Threads"])
 	}
 
-	w.Flush()
+	_ = w.Flush()
 }
