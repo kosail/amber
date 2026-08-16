@@ -5,17 +5,11 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 )
-
-func validateErr(err error) {
-	if err != nil {
-		log.Fatal(err)
-	}
-}
 
 func mapStats(file []string) (map[string]string, error) {
 	m := make(map[string]string)
@@ -39,50 +33,56 @@ func mapStats(file []string) (map[string]string, error) {
 }
 
 func main() {
-	entries, err := os.ReadDir("/proc")
-	validateErr(err)
+	for {
+		// Clear console on every iteration
+		fmt.Print("\033[H\033[2J")
+		
+		entries, err := os.ReadDir("/proc")
+		if err != nil {
+			log.Fatal(err)
+		}
 
-	// Filter out to get only the directories that are actual processes.
-	// All processes are a folder, which folder name is the actual process ID (PID)
-	var procDirs []os.DirEntry
+		// Filter out to get only the directories that are actual processes.
+		// All processes are a folder, which folder name is the actual process ID (PID)
+		var procDirs []os.DirEntry
 
-	for _, entry := range entries {
-		if entry.IsDir() {
-			if _, err := strconv.Atoi(entry.Name()); err == nil {
-				procDirs = append(procDirs, entry)
+		for _, entry := range entries {
+			if entry.IsDir() {
+				if _, err := strconv.Atoi(entry.Name()); err == nil {
+					procDirs = append(procDirs, entry)
+				}
 			}
 		}
-	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 8, ' ', 0)
-
-	_, _ = fmt.Fprintln(w, "INDEX\tPID\tNAME\tCPU\tMEM\tTHREADS")
-	_, _ = fmt.Fprintln(w, "---\t---\t---\t---\t---\t---")
-
-	for index, dir := range procDirs {
-		fullPath := filepath.Join("/proc", dir.Name(), "/status")
-		procStat, err := os.ReadFile(fullPath)
-		if err != nil {
-			continue
+		results := make(chan ProcessInfo)
+		for _, dir := range procDirs {
+			go func(dir os.DirEntry) {
+				result, err := AnalyzeProcess(dir)
+				if err != nil {
+					return
+				}
+				results <- result
+			}(dir)
 		}
 
-		// Parse the raw stats content into a map for easy handle later on
-		lines := strings.Split(string(procStat), "\n")
-		stats, err := mapStats(lines)
-		validateErr(err)
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 8, ' ', 0)
+		_, _ = fmt.Fprintln(w, "INDEX\tPID\tNAME\tCPU\tMEM\tTHREADS")
+		_, _ = fmt.Fprintln(w, "---\t---\t---\t---\t---\t---")
 
-		// Get the total memory in usage (physical)
-		mem := stats["VmRSS"]
-		physicalMemory := GetMemory(mem)
+		for index := range procDirs {
+			result := <-results
 
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
-			index,
-			stats["Pid"],
-			stats["Name"],
-			"x",
-			physicalMemory,
-			stats["Threads"])
+			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
+				index,
+				result.PID,
+				result.Name,
+				result.CPU,
+				result.Mem,
+				result.Threads)
+		}
+
+		_ = w.Flush()
+
+		time.Sleep(time.Second)
 	}
-
-	_ = w.Flush()
 }
