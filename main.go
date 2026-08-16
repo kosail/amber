@@ -36,7 +36,7 @@ func main() {
 	for {
 		// Clear console on every iteration
 		fmt.Print("\033[H\033[2J")
-		
+
 		entries, err := os.ReadDir("/proc")
 		if err != nil {
 			log.Fatal(err)
@@ -54,14 +54,10 @@ func main() {
 			}
 		}
 
-		results := make(chan ProcessInfo)
+		results := make(chan ProcessResult)
 		for _, dir := range procDirs {
 			go func(dir os.DirEntry) {
-				result, err := AnalyzeProcess(dir)
-				if err != nil {
-					return
-				}
-				results <- result
+				results <- AnalyzeProcess(dir)
 			}(dir)
 		}
 
@@ -72,13 +68,17 @@ func main() {
 		for index := range procDirs {
 			result := <-results
 
+			if result.Err != nil {
+				continue
+			}
+
 			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
 				index,
-				result.PID,
-				result.Name,
-				result.CPU,
-				result.Mem,
-				result.Threads)
+				result.Info.PID,
+				result.Info.Name,
+				result.Info.CPU,
+				result.Info.Mem,
+				result.Info.Threads)
 		}
 
 		_ = w.Flush()
