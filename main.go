@@ -54,6 +54,29 @@ func main() {
 			}
 		}
 
+		// Get the CPU ticks
+		cpuStatFile, err := os.ReadFile("/proc/stat")
+		if err != nil {
+			log.Fatal(err)
+		}
+
+		cpuStat := strings.Split(string(cpuStatFile), "\n")
+		if len(cpuStat) < 1 || !strings.HasPrefix(cpuStat[0], "cpu") {
+			log.Fatal("Cannot read CPU usage. Unrecognized /proc/stat format!")
+		}
+
+		cpuFields := strings.Fields(cpuStat[0])
+		var cpuTicks uint64
+		for _, t := range  cpuFields[1:] {
+			value, err := strconv.ParseUint(t, 10, 0)
+			if err != nil {
+				value = 0
+			}
+
+			cpuTicks = cpuTicks + value
+		}
+
+
 		results := make(chan ProcessResult)
 		for _, dir := range procDirs {
 			go func(dir os.DirEntry) {
@@ -72,11 +95,14 @@ func main() {
 				continue
 			}
 
+			cpuUsage := float64(result.Info.CPUTicks / cpuTicks) * 100
+			cpuStr := fmt.Sprintf("%.1f%%", cpuUsage)
+
 			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
 				index,
 				result.Info.PID,
 				result.Info.Name,
-				result.Info.CPU,
+				cpuStr,
 				result.Info.Mem,
 				result.Info.Threads)
 		}

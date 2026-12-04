@@ -3,15 +3,49 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 func AnalyzeProcess(dir os.DirEntry) ProcessResult {
-	fullPath := filepath.Join("/proc", dir.Name(), "/status")
-	procStat, err := os.ReadFile(fullPath)
+	// Get the process information (name, Pid, mem, threads)
+	statusPath := filepath.Join("/proc", dir.Name(), "/status")
+	procStat, err := os.ReadFile(statusPath)
 	if err != nil {
 		return ProcessResult{
 			ProcessInfo{}, err,
+		}
+	}
+
+	// Get the process CPU ticks
+	cpuPath := filepath.Join("/proc", dir.Name(), "/stat")
+	cpuStatFile, err := os.ReadFile(cpuPath)
+	if err != nil {
+		return ProcessResult{
+			ProcessInfo{}, err,
+		}
+	}
+
+	cpuStat := string(cpuStatFile)
+	if len(cpuStat) < 1 {
+		return ProcessResult{
+			ProcessInfo{}, err,
+		}
+	}
+
+	// Field 2 (the process name in parentheses) can contain spaces and parentheses,
+	// like (Web Content) or (foo (bar)). Thus, we count starting in the last )
+	cpuFields := strings.Fields(cpuStat[strings.LastIndexByte(cpuStat, ')')+1:])
+	utime, uErr := strconv.ParseUint(cpuFields[11], 10, 0)
+	stime, sErr := strconv.ParseUint(cpuFields[12], 10, 0)
+	if uErr != nil {
+		return ProcessResult{
+			ProcessInfo{}, uErr,
+		}
+	}
+	if sErr != nil {
+		return ProcessResult{
+			ProcessInfo{}, sErr,
 		}
 	}
 
@@ -32,7 +66,7 @@ func AnalyzeProcess(dir os.DirEntry) ProcessResult {
 		ProcessInfo{
 			stats["Pid"],
 			stats["Name"],
-			"x",
+			utime + stime,
 			physicalMemory,
 			stats["Threads"],
 		},

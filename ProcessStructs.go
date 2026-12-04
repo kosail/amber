@@ -9,9 +9,9 @@ type ProcessResult struct {
 }
 
 type ProcessInfo struct {
-	PID     string
-	Name    string
-	CPU     string
-	Mem     string
-	Threads string
+	PID      string
+	Name     string
+	CPUTicks uint64
+	Mem      string
+	Threads  string
 }
