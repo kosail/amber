@@ -35,7 +35,14 @@ func AnalyzeProcess(dir os.DirEntry) ProcessResult {
 
 	// Field 2 (the process name in parentheses) can contain spaces and parentheses,
 	// like (Web Content) or (foo (bar)). Thus, we count starting in the last )
-	cpuFields := strings.Fields(cpuStat[strings.LastIndexByte(cpuStat, ')')+1:])
+	startIndex := strings.LastIndexByte(cpuStat, ')')
+	if startIndex == -1 {
+		return ProcessResult{
+			ProcessInfo{}, err,
+		}
+	}
+
+	cpuFields := strings.Fields(cpuStat[startIndex+1:]) // Add 1 to omit the ')'
 	utime, uErr := strconv.ParseUint(cpuFields[11], 10, 0)
 	stime, sErr := strconv.ParseUint(cpuFields[12], 10, 0)
 	if uErr != nil {

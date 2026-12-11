@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -32,7 +33,40 @@ func mapStats(file []string) (map[string]string, error) {
 	return nil, errors.New("invalid input slice")
 }
 
+func getCPUTicks() (uint64, error) {
+	cpuStatFile, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, err
+	}
+
+	cpuStat := strings.Split(string(cpuStatFile), "\n")
+	if len(cpuStat) < 1 || !strings.HasPrefix(cpuStat[0], "cpu") {
+		return 0, errors.New("cannot read CPU usage. Unrecognized /proc/stat format")
+	}
+
+	cpuFields := strings.Fields(cpuStat[0])
+	var cpuTicks uint64
+	for _, t := range cpuFields[1:] {
+		value, err := strconv.ParseUint(t, 10, 0)
+		if err != nil {
+			value = 0
+		}
+
+		cpuTicks = cpuTicks + value
+	}
+
+	return cpuTicks, nil
+}
+
 func main() {
+	// Get the CPU ticks since the computer is on.
+	totalTicks, err := getCPUTicks()
+	prevProcTicks := make(map[string]uint64)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	for {
 		// Clear console on every iteration
 		fmt.Print("\033[H\033[2J")
@@ -54,28 +88,19 @@ func main() {
 			}
 		}
 
-		// Get the CPU ticks
-		cpuStatFile, err := os.ReadFile("/proc/stat")
+		// Get the CPU ticks for the last second, by getting the difference between
+		// the current ticks and the total ticks.
+		ticksNow, err := getCPUTicks()
+		nextProcTicks := make(map[string]uint64, len(procDirs))
+
 		if err != nil {
 			log.Fatal(err)
 		}
 
-		cpuStat := strings.Split(string(cpuStatFile), "\n")
-		if len(cpuStat) < 1 || !strings.HasPrefix(cpuStat[0], "cpu") {
-			log.Fatal("Cannot read CPU usage. Unrecognized /proc/stat format!")
+		var ticks uint64
+		if ticksNow > totalTicks {
+			ticks = ticksNow - totalTicks
 		}
-
-		cpuFields := strings.Fields(cpuStat[0])
-		var cpuTicks uint64
-		for _, t := range  cpuFields[1:] {
-			value, err := strconv.ParseUint(t, 10, 0)
-			if err != nil {
-				value = 0
-			}
-
-			cpuTicks = cpuTicks + value
-		}
-
 
 		results := make(chan ProcessResult)
 		for _, dir := range procDirs {
@@ -90,12 +115,20 @@ func main() {
 
 		for index := range procDirs {
 			result := <-results
-
 			if result.Err != nil {
 				continue
 			}
 
-			cpuUsage := float64(result.Info.CPUTicks / cpuTicks) * 100
+			pid := result.Info.PID
+			curProc := result.Info.CPUTicks
+			nextProcTicks[result.Info.PID] = curProc
+
+			cpuUsage := 0.0
+			if prevProc, ok := prevProcTicks[pid]; ok && ticks > 0 && curProc >= prevProc {
+				deltaProc := curProc - prevProc
+				cpuUsage = (float64(deltaProc) / float64(ticks)) * float64(runtime.NumCPU()) * 100
+			}
+
 			cpuStr := fmt.Sprintf("%.1f%%", cpuUsage)
 
 			_, _ = fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n",
@@ -110,5 +143,7 @@ func main() {
 		_ = w.Flush()
 
 		time.Sleep(time.Second)
+		totalTicks = ticksNow
+		prevProcTicks = nextProcTicks
 	}
 }
